@@ -38,7 +38,7 @@ export function WordPickerModal({
                   key={word}
                   type="button"
                   onClick={() => onSelectWord(word)}
-                  className="rounded-2xl border-2 border-indigo-200 bg-indigo-50/70 px-4 py-3 text-base font-extrabold capitalize text-indigo-700 transition hover:-translate-y-0.5 hover:border-indigo-500 hover:bg-indigo-600 hover:text-white active:scale-95 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:bg-indigo-600 cursor-pointer"
+                  className="rounded-2xl border-2 border-indigo-200 bg-indigo-50/70 px-4 py-3 text-base font-extrabold capitalize text-indigo-700 transition hover:-translate-y-0.5 hover:border-indigo-500 hover:bg-indigo-600 hover:text-white active:scale-95 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200 dark:hover:border-indigo-400 dark:hover:bg-indigo-600 dark:hover:text-white cursor-pointer"
                 >
                   {word}
                 </button>

@@ -78,7 +78,7 @@ export function AvatarBuilder({ value, onChange }: AvatarBuilderProps) {
             className={`rounded-lg px-3 py-1 text-xs font-semibold capitalize transition cursor-pointer ${
               value.shape === shape
                 ? 'bg-white text-indigo-600 shadow-sm dark:bg-slate-700 dark:text-indigo-300'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
             {shape}
@@ -101,15 +101,15 @@ export function AvatarBuilder({ value, onChange }: AvatarBuilderProps) {
               type="button"
               onClick={() => cycle(item.field, item.max, -1)}
               aria-label={`Previous ${item.label}`}
-              className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white cursor-pointer"
+              className="rounded-lg p-1 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <div className="text-center">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 {item.label}
               </div>
-              <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                 {item.names[value[item.field] % item.max]}
               </div>
             </div>
@@ -117,7 +117,7 @@ export function AvatarBuilder({ value, onChange }: AvatarBuilderProps) {
               type="button"
               onClick={() => cycle(item.field, item.max, 1)}
               aria-label={`Next ${item.label}`}
-              className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white cursor-pointer"
+              className="rounded-lg p-1 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white cursor-pointer"
             >
               <ChevronRight className="h-4 w-4" />
             </button>

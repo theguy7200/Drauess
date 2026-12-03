@@ -13,6 +13,7 @@ import {
   type PublicTurnState,
 } from '../../types/game';
 import { Avatar } from '../common/Avatar';
+import { Input } from '../common/FormField';
 import { CanvasBoard } from './CanvasBoard';
 import { ToolPalette } from './ToolPalette';
 import { TopBar } from './TopBar';
@@ -311,7 +312,7 @@ export function GameView({
             </div>
 
             <form onSubmit={handleGuessSubmit} className="mt-3 flex gap-2">
-              <input
+              <Input
                 type="text"
                 disabled={!canGuess}
                 value={guessInput}
@@ -327,7 +328,7 @@ export function GameView({
                           ? 'Wait for drawing...'
                           : 'Type your guess...'
                 }
-                className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                className="min-w-0 flex-1 px-3 py-2 text-xs font-semibold"
               />
               <button
                 type="submit"

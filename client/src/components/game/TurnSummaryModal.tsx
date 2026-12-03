@@ -45,7 +45,7 @@ export function TurnSummaryModal({ turnState, players }: TurnSummaryModalProps) 
 
         {turnState.word ? (
           <div className="mt-2">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               The word was
             </div>
             <div className="font-display mt-0.5 text-2xl font-bold uppercase tracking-wide text-slate-900 dark:text-white">
@@ -56,7 +56,7 @@ export function TurnSummaryModal({ turnState, players }: TurnSummaryModalProps) 
 
         <div className="mt-5 space-y-1.5 text-left">
           {rows.length === 0 ? (
-            <p className="py-2 text-center text-xs font-medium text-slate-400">
+            <p className="py-2 text-center text-xs font-medium text-slate-500 dark:text-slate-400">
               Nobody scored points this turn.
             </p>
           ) : (
@@ -68,7 +68,9 @@ export function TurnSummaryModal({ turnState, players }: TurnSummaryModalProps) 
                 <span className="font-semibold text-slate-700 dark:text-slate-200">
                   {row.nickname}{' '}
                   {row.isDrawer && (
-                    <span className="text-[11px] font-bold text-indigo-500">(Drawer)</span>
+                    <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+                      (Drawer)
+                    </span>
                   )}
                 </span>
                 <span className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
@@ -79,7 +81,7 @@ export function TurnSummaryModal({ turnState, players }: TurnSummaryModalProps) 
           )}
         </div>
 
-        <p className="mt-4 text-xs font-medium text-slate-400">
+        <p className="mt-4 text-xs font-medium text-slate-500 dark:text-slate-400">
           Next turn in {secondsLeft}s...
         </p>
       </div>

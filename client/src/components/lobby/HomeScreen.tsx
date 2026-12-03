@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Eye, LogIn, Moon, Paintbrush, Plus, Sun, Users } from 'lucide-react';
 import type { AvatarConfig } from '../../types/game';
+import { Input } from '../common/FormField';
 import { AvatarBuilder } from './AvatarBuilder';
 
 interface HomeScreenProps {
@@ -128,7 +129,7 @@ export function HomeScreen({
               >
                 Nickname
               </label>
-              <input
+              <Input
                 id="nickname-input"
                 type="text"
                 maxLength={16}
@@ -138,7 +139,7 @@ export function HomeScreen({
                   onNicknameChange(e.target.value);
                 }}
                 placeholder="Enter a nickname..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-900 outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-indigo-400"
+                className="px-4 py-2.5 text-sm font-semibold"
               />
             </div>
 
@@ -163,7 +164,7 @@ export function HomeScreen({
                 >
                   Room Code
                 </label>
-                <input
+                <Input
                   id="room-code-input"
                   type="text"
                   maxLength={6}
@@ -173,7 +174,7 @@ export function HomeScreen({
                     setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
                   }}
                   placeholder="e.g. K7M9PQ"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center font-mono text-xl font-bold tracking-[0.25em] text-slate-900 uppercase outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="px-4 py-3 text-center font-mono text-xl font-bold tracking-[0.25em] uppercase"
                 />
               </div>
 
