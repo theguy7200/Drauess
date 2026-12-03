@@ -18,16 +18,30 @@ describe('profanityFilter', () => {
     });
   });
 
-  it('rejects too short or profane nicknames including leetspeak', () => {
+  it('rejects too short or English profane nicknames including leetspeak', () => {
     expect(sanitizeNickname('A').ok).toBe(false);
     expect(sanitizeNickname('fuck').ok).toBe(false);
     expect(sanitizeNickname('sh1t').ok).toBe(false);
-    expect(sanitizeNickname('chutiya').ok).toBe(false);
   });
 
-  it('does not false-positive on safe words like classic or grass', () => {
+  it('blocks Hinglish (Roman-script Hindi) profanity in nicknames, chat, and custom words', () => {
+    expect(sanitizeNickname('Chutiya123').ok).toBe(false);
+    expect(sanitizeNickname('g@ndu').ok).toBe(false);
+    expect(containsProfanity('behenchod')).toBe(true);
+    expect(containsProfanity('bh0sdike')).toBe(true);
+    expect(containsProfanity('bakchodi')).toBe(true);
+    expect(censorText('arre harami bhai')).toBe('arre *** bhai');
+    expect(censorText('kya bkl hai')).toBe('kya *** hai');
+
+    const words = sanitizeCustomWords(['Samosa', 'madarchod', 'Masala Chai', 'lauda']);
+    expect(words).toEqual(['Samosa', 'Masala Chai']);
+  });
+
+  it('does not false-positive on safe English or Hinglish words', () => {
     expect(containsProfanity('classic artist')).toBe(false);
     expect(containsProfanity('green grass')).toBe(false);
+    expect(containsProfanity('masala chai samosa lassi')).toBe(false);
+    expect(containsProfanity('bollywood cricket dosa')).toBe(false);
     expect(censorText('hello shit world')).toBe('hello *** world');
   });
 

@@ -25,7 +25,7 @@ describe('RoomManager', () => {
     expect(res.sessionToken).toBeTruthy();
   });
 
-  it('enforces per-IP room creation rate limits and global room cap', () => {
+  it('enforces per-IP room creation rate limits, window reset, and global room cap', () => {
     manager = new RoomManager({
       globalMaxRooms: 4,
       createMaxPerWindow: 2,
@@ -49,10 +49,15 @@ describe('RoomManager', () => {
     expect(r5.ok).toBe(true);
     expect(r6.ok).toBe(false);
     expect(r6.error).toContain('capacity');
+
+    // After leaving one room and waiting past rate-limit window, IP can create again
+    manager.leaveRoom('s5');
+    const r7 = manager.createRoom({ socketId: 's7', ip: '1.1.1.1', nickname: 'Seven', avatar: {}, now: 65_000 });
+    expect(r7.ok).toBe(true);
   });
 
-  it('joins a full room as spectator when spectators are allowed, or rejects when disabled', () => {
-    manager = new RoomManager();
+  it('joins full or in-progress rooms as spectator, enforces spectator cap, and rejects when disabled', () => {
+    manager = new RoomManager({ maxSpectatorsPerRoom: 2 });
     const created = manager.createRoom({ socketId: 's1', ip: '1.1.1.1', nickname: 'Host', avatar: {} });
     const code = created.room!.code;
 
@@ -61,20 +66,24 @@ describe('RoomManager', () => {
     expect(p2.ok).toBe(true);
     expect(p2.isSpectator).toBe(false);
 
-    // 3rd player auto-joins as spectator
-    const spec = manager.joinRoom({ code, socketId: 's3', ip: '1.1.1.3', nickname: 'Viewer', avatar: {} });
-    expect(spec.ok).toBe(true);
-    expect(spec.isSpectator).toBe(true);
-    expect(spec.room?.players).toHaveLength(2);
-    expect(spec.room?.spectators).toHaveLength(1);
+    // 3rd and 4th players auto-join as spectators up to maxSpectatorsPerRoom=2
+    const spec1 = manager.joinRoom({ code, socketId: 's3', ip: '1.1.1.3', nickname: 'Viewer1', avatar: {} });
+    const spec2 = manager.joinRoom({ code, socketId: 's4', ip: '1.1.1.4', nickname: 'Viewer2', avatar: {} });
+    expect(spec1.ok && spec1.isSpectator).toBe(true);
+    expect(spec2.ok && spec2.isSpectator).toBe(true);
 
-    // Disable spectators and try joining another viewer
+    // 3rd spectator exceeds maxSpectatorsPerRoom
+    const specCap = manager.joinRoom({ code, socketId: 's5', ip: '1.1.1.5', nickname: 'Viewer3', avatar: {} });
+    expect(specCap.ok).toBe(false);
+    expect(specCap.error).toContain('Spectator capacity');
+
+    // Disable spectators and try joining when full
     manager.updateSettings('s1', { allowSpectators: false });
-    const rejected = manager.joinRoom({ code, socketId: 's4', ip: '1.1.1.4', nickname: 'Late', avatar: {} });
+    const rejected = manager.joinRoom({ code, socketId: 's6', ip: '1.1.1.6', nickname: 'Late', avatar: {} });
     expect(rejected.ok).toBe(false);
   });
 
-  it('supports reconnect via sessionToken and host transfer on permanent leave', () => {
+  it('supports reconnect within grace period and removes + transfers host when grace expires', () => {
     vi.useFakeTimers();
     manager = new RoomManager({ reconnectGraceMs: 5000 });
 
@@ -84,6 +93,7 @@ describe('RoomManager', () => {
 
     // Host disconnects and reconnects before grace period
     manager.handleDisconnect('s1');
+    vi.advanceTimersByTime(2000);
     const rejoined = manager.rejoinRoom({
       code,
       sessionToken: created.sessionToken!,
@@ -93,14 +103,16 @@ describe('RoomManager', () => {
     expect(rejoined.ok).toBe(true);
     expect(rejoined.room?.hostId).toBe(created.playerId);
 
-    // Host permanently leaves -> Guest becomes host
-    manager.leaveRoom('s1_new');
-    const state = manager.getPublicRoomState(code);
-    expect(state?.hostId).toBe(p2.playerId);
-    expect(state?.players[0].isHost).toBe(true);
+    // Host disconnects again and DOES NOT return before grace expires -> removed + host transferred
+    manager.handleDisconnect('s1_new');
+    vi.advanceTimersByTime(5100);
+    const stateAfterTimeout = manager.getPublicRoomState(code);
+    expect(stateAfterTimeout?.players).toHaveLength(1);
+    expect(stateAfterTimeout?.hostId).toBe(p2.playerId);
+    expect(stateAfterTimeout?.players[0].isHost).toBe(true);
   });
 
-  it('supports host kick and blocks kicked player IP from rejoining', () => {
+  it('supports host kick and blocks both kicked IP and kicked sessionToken', () => {
     manager = new RoomManager();
     const created = manager.createRoom({ socketId: 's1', ip: '1.1.1.1', nickname: 'Host', avatar: {} });
     const code = created.room!.code;
@@ -115,13 +127,28 @@ describe('RoomManager', () => {
 
     const rejoinAttempt = manager.joinRoom({ code, socketId: 's3', ip: '9.9.9.9', nickname: 'Troll2', avatar: {} });
     expect(rejoinAttempt.ok).toBe(false);
+
+    const tokenRejoin = manager.rejoinRoom({
+      code,
+      sessionToken: p2.sessionToken!,
+      socketId: 's4',
+      ip: '8.8.8.8',
+    });
+    expect(tokenRejoin.ok).toBe(false);
   });
 
-  it('requires majority of non-target active players for vote-kick', () => {
-    manager = new RoomManager();
+  it('requires at least 3 active players and majority of non-target players for vote-kick', () => {
+    vi.useFakeTimers();
+    manager = new RoomManager({ voteKickDurationMs: 10_000 });
     const created = manager.createRoom({ socketId: 's1', ip: '1.1.1.1', nickname: 'P1', avatar: {} });
     const code = created.room!.code;
     const p2 = manager.joinRoom({ code, socketId: 's2', ip: '1.1.1.2', nickname: 'P2', avatar: {} });
+
+    // With only 2 active players, vote-kick is disallowed
+    const tooFew = manager.castVoteKick('s1', p2.playerId);
+    expect(tooFew.ok).toBe(false);
+    expect(tooFew.error).toContain('at least 3 active players');
+
     const p3 = manager.joinRoom({ code, socketId: 's3', ip: '1.1.1.3', nickname: 'P3', avatar: {} });
     const spec = manager.joinRoom({
       code,
@@ -143,11 +170,15 @@ describe('RoomManager', () => {
     expect(v1.ok && v1.kicked).toBe(false);
     expect(v1.ok && v1.room.voteKick?.requiredVotes).toBe(2);
 
-    // Duplicate vote from s1 rejected
+    // Vote-kick expires cleanly if timer lapses
+    vi.advanceTimersByTime(10_100);
+    expect(manager.getPublicRoomState(code)?.voteKick).toBeNull();
+
+    // Re-initiate and complete majority vote
+    manager.castVoteKick('s1', p3.playerId);
     const dup = manager.castVoteKick('s1', p3.playerId);
     expect(dup.ok).toBe(false);
 
-    // Second vote from s2 completes majority and removes p3
     const v2 = manager.castVoteKick('s2', p3.playerId);
     expect(v2.ok).toBe(true);
     expect(v2.ok && v2.kicked).toBe(true);
@@ -172,7 +203,6 @@ describe('RoomManager', () => {
       expect(updated.room.settings.drawTime).toBe(30);
       expect(updated.room.settings.wordPacks).toEqual(['hinglish', 'classic']);
       expect(updated.room.settings.customWords).toEqual(['Chai', 'Samosa']);
-      // Less than 3 valid custom words keeps customWordsOnly false
       expect(updated.room.settings.customWordsOnly).toBe(false);
     }
   });

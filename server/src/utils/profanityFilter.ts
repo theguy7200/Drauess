@@ -1,11 +1,11 @@
 const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F-\u009F<>]/g;
 const MULTI_SPACE_RE = /\s+/g;
 
-// Token-level profanity list (checked after normalizing leetspeak per word token)
-const PROFANE_TOKENS = new Set([
+const ENGLISH_PROFANE_TOKENS = [
   'fuck',
   'fucker',
   'fucking',
+  'motherfucker',
   'shit',
   'shitty',
   'bullshit',
@@ -25,24 +25,60 @@ const PROFANE_TOKENS = new Set([
   'nigga',
   'retard',
   'retarded',
-  'motherfucker',
+];
+
+// Roman-script Hindi / Hinglish profanity blocklist (token-level after leetspeak normalization)
+const HINGLISH_PROFANE_TOKENS = [
   'chutiya',
   'chutiye',
+  'chutiyapa',
+  'chu',
   'madarchod',
+  'mc',
   'behenchod',
   'bhenchod',
+  'bc',
+  'bkl',
   'bhosdike',
   'bhosdi',
+  'bhosda',
   'gaand',
   'gandu',
+  'gaandu',
+  'gandmara',
   'harami',
+  'haramkhor',
+  'haramzada',
   'kamina',
+  'kamine',
   'kutta',
+  'kutti',
+  'kuttiya',
   'randi',
-  'loda',
+  'raand',
   'lauda',
+  'loda',
   'lavda',
-]);
+  'lawda',
+  'lund',
+  'chut',
+  'choot',
+  'jhatu',
+  'jhaatu',
+  'tatte',
+  'suar',
+  'chakka',
+  'saala',
+  'saale',
+  'ullu',
+  'bakchod',
+  'bakchodi',
+  'pataka',
+  'tharki',
+];
+
+const PROFANE_TOKENS = new Set([...ENGLISH_PROFANE_TOKENS, ...HINGLISH_PROFANE_TOKENS]);
+const LONG_PROFANE_SUBSTRINGS = [...PROFANE_TOKENS].filter((w) => w.length >= 6);
 
 function normalizeLeetspeak(token: string): string {
   return token
@@ -57,6 +93,23 @@ function normalizeLeetspeak(token: string): string {
     .replace(/[^a-z]/g, '');
 }
 
+function isProfaneToken(token: string): boolean {
+  const trimmed = token.toLowerCase().replace(/^[0-9_.-]+|[0-9_.-]+$/g, '');
+  const candidates = [
+    normalizeLeetspeak(token),
+    normalizeLeetspeak(trimmed),
+    token.toLowerCase().replace(/[^a-z]/g, ''),
+  ];
+  for (const cand of candidates) {
+    if (!cand) continue;
+    if (PROFANE_TOKENS.has(cand)) return true;
+    for (const longWord of LONG_PROFANE_SUBSTRINGS) {
+      if (cand.includes(longWord)) return true;
+    }
+  }
+  return false;
+}
+
 export function stripUnsafeChars(input: string): string {
   return input
     .normalize('NFKC')
@@ -69,13 +122,7 @@ export function containsProfanity(input: string): boolean {
   const cleaned = stripUnsafeChars(input);
   if (!cleaned) return false;
   const tokens = cleaned.split(/\s+/);
-  for (const token of tokens) {
-    const norm = normalizeLeetspeak(token);
-    if (norm && PROFANE_TOKENS.has(norm)) {
-      return true;
-    }
-  }
-  return false;
+  return tokens.some((token) => isProfaneToken(token));
 }
 
 export function censorText(input: string): string {
@@ -83,13 +130,7 @@ export function censorText(input: string): string {
   if (!cleaned) return '';
   return cleaned
     .split(' ')
-    .map((token) => {
-      const norm = normalizeLeetspeak(token);
-      if (norm && PROFANE_TOKENS.has(norm)) {
-        return '***';
-      }
-      return token;
-    })
+    .map((token) => (isProfaneToken(token) ? '***' : token))
     .join(' ');
 }
 

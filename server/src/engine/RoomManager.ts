@@ -13,11 +13,8 @@ import type {
   AvatarConfig,
   InternalPlayer,
   InternalRoom,
-  PublicPlayer,
   PublicRoomState,
-  PublicVoteKick,
   RoomJoinAck,
-  RoomSettings,
 } from '../types.js';
 import { sanitizeNickname } from '../utils/profanityFilter.js';
 import {
@@ -26,6 +23,7 @@ import {
   sanitizeAvatar,
   SlidingWindowRateLimiter,
 } from '../socket/validation.js';
+import { buildPublicRoomState } from './publicView.js';
 
 export interface RoomManagerOptions {
   globalMaxRooms?: number;
@@ -36,6 +34,8 @@ export interface RoomManagerOptions {
   createMaxPerWindow?: number;
   createWindowMs?: number;
   onRoomUpdated?: (room: PublicRoomState) => void;
+  onRoomDestroyed?: (room: InternalRoom) => void;
+  onMemberDisconnected?: (info: { roomCode: string; playerId: string }) => void;
   onPlayerRemoved?: (info: {
     roomCode: string;
     playerId: string;
@@ -55,8 +55,10 @@ export class RoomManager {
   private readonly reconnectGraceMs: number;
   private readonly emptyRoomTtlMs: number;
   private readonly voteKickDurationMs: number;
-  private readonly onRoomUpdated?: (room: PublicRoomState) => void;
-  private readonly onPlayerRemoved?: RoomManagerOptions['onPlayerRemoved'];
+  private onRoomUpdated?: (room: PublicRoomState) => void;
+  private onRoomDestroyed?: (room: InternalRoom) => void;
+  private onMemberDisconnected?: (info: { roomCode: string; playerId: string }) => void;
+  private onPlayerRemoved?: RoomManagerOptions['onPlayerRemoved'];
 
   constructor(options: RoomManagerOptions = {}) {
     this.globalMaxRooms = options.globalMaxRooms ?? GLOBAL_MAX_ROOMS;
@@ -69,20 +71,43 @@ export class RoomManager {
       options.createWindowMs ?? ROOM_CREATE_RATE_LIMIT.windowMs,
     );
     this.onRoomUpdated = options.onRoomUpdated;
+    this.onRoomDestroyed = options.onRoomDestroyed;
+    this.onMemberDisconnected = options.onMemberDisconnected;
     this.onPlayerRemoved = options.onPlayerRemoved;
+  }
+
+  setHooks(hooks: {
+    onRoomDestroyed?: (room: InternalRoom) => void;
+    onMemberDisconnected?: (info: { roomCode: string; playerId: string }) => void;
+    onPlayerRemoved?: RoomManagerOptions['onPlayerRemoved'];
+  }): void {
+    if (hooks.onRoomDestroyed) this.onRoomDestroyed = hooks.onRoomDestroyed;
+    if (hooks.onMemberDisconnected) this.onMemberDisconnected = hooks.onMemberDisconnected;
+    if (hooks.onPlayerRemoved) {
+      const prev = this.onPlayerRemoved;
+      const next = hooks.onPlayerRemoved;
+      this.onPlayerRemoved = (info) => {
+        prev?.(info);
+        next(info);
+      };
+    }
   }
 
   getRoomCount(): number {
     return this.rooms.size;
   }
 
-  getPublicRoomState(code: string): PublicRoomState | null {
-    const room = this.rooms.get(code.toUpperCase());
-    return room ? this.toPublicState(room) : null;
+  getInternalRoom(code: string): InternalRoom | undefined {
+    return this.rooms.get(code.toUpperCase());
   }
 
   getSocketBinding(socketId: string): { roomCode: string; playerId: string } | undefined {
     return this.socketToRoom.get(socketId);
+  }
+
+  getPublicRoomState(code: string): PublicRoomState | null {
+    const room = this.rooms.get(code.toUpperCase());
+    return room ? buildPublicRoomState(room) : null;
   }
 
   createRoom(params: {
@@ -108,7 +133,6 @@ export class RoomManager {
       return { ok: false, error: nickCheck.error };
     }
 
-    // Leave any existing room bound to this socket first
     this.leaveRoom(params.socketId);
 
     const code = this.generateUniqueCode();
@@ -144,6 +168,10 @@ export class RoomManager {
       voteKick: null,
       round: 0,
       totalRounds: settings.rounds,
+      turnOrder: [],
+      turnIndex: 0,
+      wordDeck: [],
+      currentTurn: null,
       createdAt: Date.now(),
       cleanupTimer: null,
     };
@@ -156,7 +184,7 @@ export class RoomManager {
       playerId,
       sessionToken,
       isSpectator: false,
-      room: this.toPublicState(room),
+      room: buildPublicRoomState(room),
     };
   }
 
@@ -242,7 +270,7 @@ export class RoomManager {
       playerId,
       sessionToken,
       isSpectator: joinAsSpectator,
-      room: this.toPublicState(room),
+      room: buildPublicRoomState(room),
     };
   }
 
@@ -288,7 +316,7 @@ export class RoomManager {
       playerId: member.id,
       sessionToken: member.sessionToken,
       isSpectator: member.isSpectator,
-      room: this.toPublicState(room),
+      room: buildPublicRoomState(room),
     };
   }
 
@@ -314,7 +342,7 @@ export class RoomManager {
     room.settings = next;
     room.totalRounds = next.rounds;
 
-    return { ok: true, room: this.toPublicState(room) };
+    return { ok: true, room: buildPublicRoomState(room) };
   }
 
   hostKickPlayer(
@@ -348,7 +376,7 @@ export class RoomManager {
 
     return {
       ok: true,
-      room: this.toPublicState(room),
+      room: buildPublicRoomState(room),
       targetSocketId,
       targetNickname,
     };
@@ -406,7 +434,7 @@ export class RoomManager {
       const timer = setTimeout(() => {
         if (room.voteKick && room.voteKick.targetId === targetId) {
           room.voteKick = null;
-          this.onRoomUpdated?.(this.toPublicState(room));
+          this.onRoomUpdated?.(buildPublicRoomState(room));
         }
       }, this.voteKickDurationMs);
       timer.unref?.();
@@ -438,14 +466,14 @@ export class RoomManager {
         kicked: true,
         targetSocketId,
         targetNickname,
-        room: this.toPublicState(room),
+        room: buildPublicRoomState(room),
       };
     }
 
     return {
       ok: true,
       kicked: false,
-      room: this.toPublicState(room),
+      room: buildPublicRoomState(room),
     };
   }
 
@@ -467,17 +495,19 @@ export class RoomManager {
 
     member.disconnectTimer = setTimeout(() => {
       member.disconnectTimer = null;
-      const stillInRoom =
-        room.players.get(member.id) ?? room.spectators.get(member.id);
+      const stillInRoom = room.players.get(member.id) ?? room.spectators.get(member.id);
       if (stillInRoom && !stillInRoom.connected) {
         this.removeMember(room, member.id, 'timeout', false);
-        this.onRoomUpdated?.(this.toPublicState(room));
+        if (this.rooms.has(room.code)) {
+          this.onRoomUpdated?.(buildPublicRoomState(room));
+        }
       }
     }, this.reconnectGraceMs);
     member.disconnectTimer.unref?.();
 
+    this.onMemberDisconnected?.({ roomCode: room.code, playerId: member.id });
     this.scheduleCleanupIfEmpty(room);
-    return this.toPublicState(room);
+    return buildPublicRoomState(room);
   }
 
   leaveRoom(socketId: string): { roomCode: string; room: PublicRoomState | null } | null {
@@ -492,25 +522,35 @@ export class RoomManager {
     const exists = this.rooms.has(binding.roomCode);
     return {
       roomCode: binding.roomCode,
-      room: exists ? this.toPublicState(room) : null,
+      room: exists ? buildPublicRoomState(room) : null,
     };
   }
 
-  // Test & lifecycle helper
   dispose(): void {
     for (const room of this.rooms.values()) {
-      this.clearVoteKick(room);
-      this.cancelCleanupTimer(room);
-      for (const p of room.players.values()) {
-        if (p.disconnectTimer) clearTimeout(p.disconnectTimer);
-      }
-      for (const s of room.spectators.values()) {
-        if (s.disconnectTimer) clearTimeout(s.disconnectTimer);
-      }
+      this.destroyRoomResources(room);
     }
     this.rooms.clear();
     this.socketToRoom.clear();
     this.createLimiter.clear();
+  }
+
+  private destroyRoomResources(room: InternalRoom): void {
+    this.clearVoteKick(room);
+    this.cancelCleanupTimer(room);
+    for (const p of room.players.values()) {
+      if (p.disconnectTimer) {
+        clearTimeout(p.disconnectTimer);
+        p.disconnectTimer = null;
+      }
+    }
+    for (const s of room.spectators.values()) {
+      if (s.disconnectTimer) {
+        clearTimeout(s.disconnectTimer);
+        s.disconnectTimer = null;
+      }
+    }
+    this.onRoomDestroyed?.(room);
   }
 
   private removeMember(
@@ -560,8 +600,7 @@ export class RoomManager {
     });
 
     if (room.players.size === 0 && room.spectators.size === 0) {
-      this.clearVoteKick(room);
-      this.cancelCleanupTimer(room);
+      this.destroyRoomResources(room);
       this.rooms.delete(room.code);
       return;
     }
@@ -596,13 +635,7 @@ export class RoomManager {
     if (!room.cleanupTimer) {
       room.cleanupTimer = setTimeout(() => {
         room.cleanupTimer = null;
-        this.clearVoteKick(room);
-        for (const p of room.players.values()) {
-          if (p.disconnectTimer) clearTimeout(p.disconnectTimer);
-        }
-        for (const s of room.spectators.values()) {
-          if (s.disconnectTimer) clearTimeout(s.disconnectTimer);
-        }
+        this.destroyRoomResources(room);
         this.rooms.delete(room.code);
       }, this.emptyRoomTtlMs);
       room.cleanupTimer.unref?.();
@@ -664,45 +697,5 @@ export class RoomManager {
       }
     }
     throw new Error('Failed to generate unique room code.');
-  }
-
-  private toPublicState(room: InternalRoom): PublicRoomState {
-    const stripPrivate = (p: InternalPlayer): PublicPlayer => ({
-      id: p.id,
-      nickname: p.nickname,
-      avatar: p.avatar,
-      score: p.score,
-      isHost: p.isHost,
-      isSpectator: p.isSpectator,
-      connected: p.connected,
-      hasGuessed: p.hasGuessed,
-    });
-
-    const voteKick: PublicVoteKick | null = room.voteKick
-      ? {
-          targetId: room.voteKick.targetId,
-          targetNickname: room.voteKick.targetNickname,
-          initiatedById: room.voteKick.initiatedById,
-          voterIds: [...room.voteKick.voterIds],
-          requiredVotes: room.voteKick.requiredVotes,
-          expiresAt: room.voteKick.expiresAt,
-        }
-      : null;
-
-    return {
-      code: room.code,
-      phase: room.phase,
-      hostId: room.hostId,
-      players: Array.from(room.players.values()).map(stripPrivate),
-      spectators: Array.from(room.spectators.values()).map(stripPrivate),
-      settings: {
-        ...room.settings,
-        wordPacks: [...room.settings.wordPacks],
-        customWords: [...room.settings.customWords],
-      },
-      voteKick,
-      round: room.round,
-      totalRounds: room.totalRounds,
-    };
   }
 }

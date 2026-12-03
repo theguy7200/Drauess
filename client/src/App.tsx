@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { GameView } from './components/game/GameView';
 import { createRandomAvatar } from './components/lobby/AvatarBuilder';
 import { HomeScreen } from './components/lobby/HomeScreen';
 import { LobbyView } from './components/lobby/LobbyView';
@@ -23,6 +24,8 @@ export function App() {
   const {
     connected,
     room,
+    turnState,
+    feed,
     playerId,
     isSpectator,
     error,
@@ -34,6 +37,10 @@ export function App() {
     updateSettings,
     kickPlayer,
     voteKickPlayer,
+    startGame,
+    selectWord,
+    submitGuess,
+    playAgain,
     leaveRoom,
   } = useSocket();
 
@@ -43,20 +50,39 @@ export function App() {
   };
 
   if (room && playerId) {
+    if (room.phase === 'lobby') {
+      return (
+        <LobbyView
+          room={room}
+          playerId={playerId}
+          isSpectator={isSpectator}
+          error={error}
+          notice={notice}
+          onClearError={clearError}
+          onClearNotice={clearNotice}
+          dark={dark}
+          onToggleDark={toggleDark}
+          onUpdateSettings={updateSettings}
+          onKickPlayer={kickPlayer}
+          onVoteKickPlayer={voteKickPlayer}
+          onStartGame={startGame}
+          onLeaveRoom={leaveRoom}
+        />
+      );
+    }
+
     return (
-      <LobbyView
+      <GameView
         room={room}
+        turnState={turnState}
+        feed={feed}
         playerId={playerId}
         isSpectator={isSpectator}
-        error={error}
-        notice={notice}
-        onClearError={clearError}
-        onClearNotice={clearNotice}
         dark={dark}
         onToggleDark={toggleDark}
-        onUpdateSettings={updateSettings}
-        onKickPlayer={kickPlayer}
-        onVoteKickPlayer={voteKickPlayer}
+        onSelectWord={selectWord}
+        onSubmitGuess={submitGuess}
+        onPlayAgain={playAgain}
         onLeaveRoom={leaveRoom}
       />
     );

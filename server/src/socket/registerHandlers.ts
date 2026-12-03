@@ -1,21 +1,16 @@
-import type { Server, Socket } from 'socket.io';
+import type { Server } from 'socket.io';
+import type { GameEngine } from '../engine/GameEngine.js';
 import type { RoomManager } from '../engine/RoomManager.js';
 import type { ActionAck, RoomJoinAck } from '../types.js';
+import { getSocketClientIp } from '../utils/clientIp.js';
 
-function getClientIp(socket: Socket): string {
-  const forwarded = socket.handshake.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length > 0) {
-    return forwarded.split(',')[0].trim();
-  }
-  if (Array.isArray(forwarded) && forwarded.length > 0) {
-    return forwarded[0].trim();
-  }
-  return socket.handshake.address || 'unknown';
-}
-
-export function registerSocketHandlers(io: Server, roomManager: RoomManager): void {
+export function registerSocketHandlers(
+  io: Server,
+  roomManager: RoomManager,
+  gameEngine: GameEngine,
+): void {
   io.on('connection', (socket) => {
-    const ip = getClientIp(socket);
+    const ip = getSocketClientIp(socket);
 
     socket.on(
       'room:create',
@@ -32,7 +27,7 @@ export function registerSocketHandlers(io: Server, roomManager: RoomManager): vo
         if (res.ok && res.room) {
           socket.join(res.room.code);
         }
-        ack?.(res);
+        ack?.({ ...res, turnState: null });
       },
     );
 
@@ -50,11 +45,13 @@ export function registerSocketHandlers(io: Server, roomManager: RoomManager): vo
           avatar: payload?.avatar,
           asSpectator: payload?.asSpectator,
         });
-        if (res.ok && res.room) {
+        let turnState = null;
+        if (res.ok && res.room && res.playerId) {
           socket.join(res.room.code);
+          turnState = gameEngine.getTurnStateForMember(res.room.code, res.playerId);
           socket.to(res.room.code).emit('room:state', res.room);
         }
-        ack?.(res);
+        ack?.({ ...res, turnState });
       },
     );
 
@@ -70,11 +67,13 @@ export function registerSocketHandlers(io: Server, roomManager: RoomManager): vo
           socketId: socket.id,
           ip,
         });
-        if (res.ok && res.room) {
+        let turnState = null;
+        if (res.ok && res.room && res.playerId) {
           socket.join(res.room.code);
+          turnState = gameEngine.getTurnStateForMember(res.room.code, res.playerId);
           socket.to(res.room.code).emit('room:state', res.room);
         }
-        ack?.(res);
+        ack?.({ ...res, turnState });
       },
     );
 
@@ -137,6 +136,36 @@ export function registerSocketHandlers(io: Server, roomManager: RoomManager): vo
         }
       }
       ack?.({ ok: true });
+    });
+
+    // Game Loop Events (Phase 2)
+    socket.on('game:start', (ack?: (res: ActionAck) => void) => {
+      const res = gameEngine.startGame(socket.id);
+      ack?.(res);
+    });
+
+    socket.on(
+      'game:select_word',
+      (payload: { word?: unknown } = {}, ack?: (res: ActionAck) => void) => {
+        const res = gameEngine.selectWord(socket.id, payload?.word);
+        ack?.(res);
+      },
+    );
+
+    socket.on(
+      'game:guess',
+      (
+        payload: { text?: unknown } = {},
+        ack?: (res: { ok: boolean; matched?: boolean; error?: string }) => void,
+      ) => {
+        const res = gameEngine.submitGuess(socket.id, payload?.text);
+        ack?.(res);
+      },
+    );
+
+    socket.on('game:play_again', (ack?: (res: ActionAck) => void) => {
+      const res = gameEngine.returnToLobby(socket.id);
+      ack?.(res);
     });
 
     socket.on('disconnect', () => {

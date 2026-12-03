@@ -49,6 +49,7 @@ export interface RoomSettings {
 }
 
 export type RoomPhase = 'lobby' | 'word_select' | 'drawing' | 'turn_end' | 'game_end';
+export type TurnEndReason = 'time_up' | 'all_guessed' | 'drawer_left';
 
 export interface PublicPlayer {
   id: string;
@@ -80,6 +81,37 @@ export interface PublicRoomState {
   voteKick: PublicVoteKick | null;
   round: number;
   totalRounds: number;
+  drawerId: string | null;
+  turnEndsAt: number | null;
+}
+
+export interface GuessRecord {
+  playerId: string;
+  nickname: string;
+  points: number;
+  timeMs: number;
+}
+
+export interface PublicTurnState {
+  phase: Exclude<RoomPhase, 'lobby'>;
+  round: number;
+  totalRounds: number;
+  drawerId: string | null;
+  drawerNickname: string | null;
+  endsAt: number | null;
+  wordChoices?: string[];
+  word?: string;
+  wordMask?: string;
+  wordLengthCounts?: number[];
+  endReason?: TurnEndReason;
+  scoreDeltas?: Record<string, number>;
+  guessOrder?: GuessRecord[];
+  finalStandings?: PublicPlayer[];
+}
+
+export interface GameHintPayload {
+  wordMask: string;
+  wordLengthCounts: number[];
 }
 
 export interface RoomJoinAck {
@@ -89,9 +121,16 @@ export interface RoomJoinAck {
   sessionToken?: string;
   isSpectator?: boolean;
   room?: PublicRoomState;
+  turnState?: PublicTurnState | null;
 }
 
 export interface ActionAck {
   ok: boolean;
   error?: string;
+}
+
+export interface FeedItem {
+  id: string;
+  kind: 'guess' | 'system' | 'miss';
+  text: string;
 }

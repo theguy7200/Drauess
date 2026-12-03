@@ -24,6 +24,8 @@ export interface RoomSettings {
 }
 
 export type RoomPhase = 'lobby' | 'word_select' | 'drawing' | 'turn_end' | 'game_end';
+export type ViewerRole = 'drawer' | 'guesser' | 'spectator';
+export type TurnEndReason = 'time_up' | 'all_guessed' | 'drawer_left';
 
 export interface PublicPlayer {
   id: string;
@@ -55,6 +57,42 @@ export interface PublicRoomState {
   voteKick: PublicVoteKick | null;
   round: number;
   totalRounds: number;
+  drawerId: string | null;
+  turnEndsAt: number | null;
+}
+
+export interface GuessRecord {
+  playerId: string;
+  nickname: string;
+  points: number;
+  timeMs: number;
+}
+
+export interface PublicTurnState {
+  phase: Exclude<RoomPhase, 'lobby'>;
+  round: number;
+  totalRounds: number;
+  drawerId: string | null;
+  drawerNickname: string | null;
+  endsAt: number | null;
+  // Drawer-only in word_select
+  wordChoices?: string[];
+  // Drawer-only in drawing; everyone in turn_end
+  word?: string;
+  // Guesser/spectator/drawer word mask in drawing
+  wordMask?: string;
+  wordLengthCounts?: number[];
+  // turn_end breakdown
+  endReason?: TurnEndReason;
+  scoreDeltas?: Record<string, number>;
+  guessOrder?: GuessRecord[];
+  // game_end standings
+  finalStandings?: PublicPlayer[];
+}
+
+export interface GameHintPayload {
+  wordMask: string;
+  wordLengthCounts: number[];
 }
 
 export interface InternalPlayer extends PublicPlayer {
@@ -66,6 +104,21 @@ export interface InternalPlayer extends PublicPlayer {
 
 export interface InternalVoteKick extends PublicVoteKick {
   timer: ReturnType<typeof setTimeout> | null;
+}
+
+export interface InternalTurn {
+  drawerId: string;
+  drawerNickname: string;
+  wordChoices: string[];
+  word: string | null;
+  revealedIndices: Set<number>;
+  startedAt: number | null;
+  endsAt: number;
+  guessOrder: GuessRecord[];
+  scoreDeltas: Record<string, number>;
+  endReason: TurnEndReason | null;
+  phaseTimer: ReturnType<typeof setTimeout> | null;
+  hintTimers: Array<ReturnType<typeof setTimeout>>;
 }
 
 export interface InternalRoom {
@@ -80,6 +133,10 @@ export interface InternalRoom {
   voteKick: InternalVoteKick | null;
   round: number;
   totalRounds: number;
+  turnOrder: string[];
+  turnIndex: number;
+  wordDeck: string[];
+  currentTurn: InternalTurn | null;
   createdAt: number;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -91,6 +148,7 @@ export interface RoomJoinAck {
   sessionToken?: string;
   isSpectator?: boolean;
   room?: PublicRoomState;
+  turnState?: PublicTurnState | null;
 }
 
 export interface ActionAck {

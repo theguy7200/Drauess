@@ -35,6 +35,7 @@ interface LobbyViewProps {
   onUpdateSettings: (patch: Partial<RoomSettings>) => Promise<boolean>;
   onKickPlayer: (targetId: string) => Promise<boolean>;
   onVoteKickPlayer: (targetId: string) => Promise<boolean>;
+  onStartGame: () => Promise<boolean>;
   onLeaveRoom: () => void;
 }
 
@@ -51,6 +52,7 @@ export function LobbyView({
   onUpdateSettings,
   onKickPlayer,
   onVoteKickPlayer,
+  onStartGame,
   onLeaveRoom,
 }: LobbyViewProps) {
   const isHost = room.hostId === playerId;
@@ -476,17 +478,19 @@ export function LobbyView({
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {room.players.length < 2
                   ? 'Need at least 2 players in the room to start.'
-                  : 'Lobby ready — Game loop starts in Phase 2.'}
+                  : isHost
+                    ? 'Ready! Click Start Game when everyone is in.'
+                    : 'Waiting for the host to start the game...'}
               </p>
               {isHost && (
                 <button
                   type="button"
-                  disabled
-                  title="Game loop will be enabled in Phase 2"
-                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white opacity-60 cursor-not-allowed"
+                  disabled={room.players.length < 2}
+                  onClick={() => void onStartGame()}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-emerald-500/20 transition hover:bg-emerald-500 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                 >
                   <Play className="h-4 w-4" />
-                  Start Game (Phase 2)
+                  Start Game
                 </button>
               )}
             </div>
