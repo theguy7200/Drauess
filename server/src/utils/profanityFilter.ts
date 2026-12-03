@@ -1,0 +1,136 @@
+const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F-\u009F<>]/g;
+const MULTI_SPACE_RE = /\s+/g;
+
+// Token-level profanity list (checked after normalizing leetspeak per word token)
+const PROFANE_TOKENS = new Set([
+  'fuck',
+  'fucker',
+  'fucking',
+  'shit',
+  'shitty',
+  'bullshit',
+  'bitch',
+  'bitches',
+  'asshole',
+  'bastard',
+  'dick',
+  'cock',
+  'pussy',
+  'cunt',
+  'whore',
+  'slut',
+  'faggot',
+  'fag',
+  'nigger',
+  'nigga',
+  'retard',
+  'retarded',
+  'motherfucker',
+  'chutiya',
+  'chutiye',
+  'madarchod',
+  'behenchod',
+  'bhenchod',
+  'bhosdike',
+  'bhosdi',
+  'gaand',
+  'gandu',
+  'harami',
+  'kamina',
+  'kutta',
+  'randi',
+  'loda',
+  'lauda',
+  'lavda',
+]);
+
+function normalizeLeetspeak(token: string): string {
+  return token
+    .toLowerCase()
+    .replace(/@/g, 'a')
+    .replace(/0/g, 'o')
+    .replace(/[1!|]/g, 'i')
+    .replace(/3/g, 'e')
+    .replace(/[4]/g, 'a')
+    .replace(/[$5]/g, 's')
+    .replace(/7/g, 't')
+    .replace(/[^a-z]/g, '');
+}
+
+export function stripUnsafeChars(input: string): string {
+  return input
+    .normalize('NFKC')
+    .replace(CONTROL_CHARS_RE, '')
+    .replace(MULTI_SPACE_RE, ' ')
+    .trim();
+}
+
+export function containsProfanity(input: string): boolean {
+  const cleaned = stripUnsafeChars(input);
+  if (!cleaned) return false;
+  const tokens = cleaned.split(/\s+/);
+  for (const token of tokens) {
+    const norm = normalizeLeetspeak(token);
+    if (norm && PROFANE_TOKENS.has(norm)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function censorText(input: string): string {
+  const cleaned = stripUnsafeChars(input);
+  if (!cleaned) return '';
+  return cleaned
+    .split(' ')
+    .map((token) => {
+      const norm = normalizeLeetspeak(token);
+      if (norm && PROFANE_TOKENS.has(norm)) {
+        return '***';
+      }
+      return token;
+    })
+    .join(' ');
+}
+
+export function sanitizeNickname(
+  raw: unknown,
+): { ok: true; value: string } | { ok: false; error: string } {
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'Nickname must be a text string.' };
+  }
+  const cleaned = stripUnsafeChars(raw).slice(0, 16).trim();
+  if (cleaned.length < 2) {
+    return { ok: false, error: 'Nickname must be at least 2 characters.' };
+  }
+  if (containsProfanity(cleaned)) {
+    return { ok: false, error: 'Please choose an appropriate nickname.' };
+  }
+  return { ok: true, value: cleaned };
+}
+
+export function sanitizeCustomWords(rawWords: unknown, maxWords = 150, maxLen = 32): string[] {
+  if (!Array.isArray(rawWords)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const item of rawWords) {
+    if (typeof item !== 'string') continue;
+    const cleaned = stripUnsafeChars(item)
+      .replace(/[^a-zA-Z0-9\s'-]/g, '')
+      .replace(MULTI_SPACE_RE, ' ')
+      .trim();
+
+    if (cleaned.length < 2 || cleaned.length > maxLen) continue;
+    if (containsProfanity(cleaned)) continue;
+
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+
+    if (result.length >= maxWords) break;
+  }
+
+  return result;
+}
