@@ -25,6 +25,7 @@ export function App() {
     connected,
     room,
     turnState,
+    initialCanvasSync,
     feed,
     playerId,
     isSpectator,
@@ -42,6 +43,14 @@ export function App() {
     submitGuess,
     playAgain,
     leaveRoom,
+    registerCanvasHandlers,
+    emitStrokeStart,
+    emitStrokePoints,
+    emitStrokeEnd,
+    emitFill,
+    emitUndo,
+    emitClear,
+    emitSnapshot,
   } = useSocket();
 
   const handleNicknameChange = (next: string) => {
@@ -75,6 +84,7 @@ export function App() {
       <GameView
         room={room}
         turnState={turnState}
+        initialCanvasSync={initialCanvasSync}
         feed={feed}
         playerId={playerId}
         isSpectator={isSpectator}
@@ -84,6 +94,14 @@ export function App() {
         onSubmitGuess={submitGuess}
         onPlayAgain={playAgain}
         onLeaveRoom={leaveRoom}
+        registerCanvasHandlers={registerCanvasHandlers}
+        onStrokeStart={emitStrokeStart}
+        onStrokePoints={emitStrokePoints}
+        onStrokeEnd={emitStrokeEnd}
+        onFill={emitFill}
+        onUndo={emitUndo}
+        onClear={emitClear}
+        onSnapshot={emitSnapshot}
       />
     );
   }

@@ -83,6 +83,9 @@ export function createAppServer(
       emitSystemNotice: (roomCode, text) => {
         io.to(roomCode).emit('game:notice', { text });
       },
+      emitCanvasSync: (roomCode, payload) => {
+        io.to(roomCode).emit('canvas:sync', payload);
+      },
     },
     gameOptions,
   );

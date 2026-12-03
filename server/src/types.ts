@@ -1,4 +1,5 @@
 import type { WordPackId } from './config/constants.js';
+import type { CanvasHistory } from './engine/CanvasHistory.js';
 
 export type AvatarShape = 'circle' | 'rounded' | 'hex';
 
@@ -137,6 +138,7 @@ export interface InternalRoom {
   turnIndex: number;
   wordDeck: string[];
   currentTurn: InternalTurn | null;
+  canvasHistory: CanvasHistory;
   createdAt: number;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -149,9 +151,44 @@ export interface RoomJoinAck {
   isSpectator?: boolean;
   room?: PublicRoomState;
   turnState?: PublicTurnState | null;
+  canvasSync?: CanvasSyncPayload | null;
 }
 
 export interface ActionAck {
   ok: boolean;
   error?: string;
 }
+
+export interface CanvasPoint {
+  x: number;
+  y: number;
+}
+
+export type CanvasTool = 'brush' | 'eraser';
+
+export interface StrokeOp {
+  kind: 'stroke';
+  id: string;
+  tool: CanvasTool;
+  color: string;
+  size: number;
+  points: CanvasPoint[];
+}
+
+export interface FillOp {
+  kind: 'fill';
+  id: string;
+  color: string;
+  x: number;
+  y: number;
+}
+
+export type CanvasOp = StrokeOp | FillOp;
+
+export interface CanvasSyncPayload {
+  snapshotDataUrl: string | null;
+  ops: CanvasOp[];
+  activeStroke: StrokeOp | null;
+  reason: 'sync' | 'undo' | 'clear';
+}
+

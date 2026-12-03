@@ -1,14 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type {
   ActionAck,
   AvatarConfig,
+  CanvasPoint,
+  CanvasSyncPayload,
+  CanvasTool,
   FeedItem,
+  FillOp,
   GameHintPayload,
   PublicRoomState,
   PublicTurnState,
   RoomJoinAck,
   RoomSettings,
+  StrokeOp,
 } from '../types/game';
 
 const SESSION_KEY = 'drauess_session';
@@ -18,11 +23,22 @@ interface SavedSession {
   sessionToken: string;
 }
 
+export interface CanvasStreamHandlers {
+  onStrokeStart: (stroke: StrokeOp) => void;
+  onStrokePoints: (payload: { strokeId: string; points: CanvasPoint[] }) => void;
+  onStrokeEnd: (payload: { strokeId: string }) => void;
+  onFill: (op: FillOp) => void;
+  onSync: (payload: CanvasSyncPayload) => void;
+}
+
 export function useSocket() {
   const socketRef = useRef<Socket | null>(null);
+  const canvasHandlersRef = useRef<CanvasStreamHandlers | null>(null);
+
   const [connected, setConnected] = useState(false);
   const [room, setRoom] = useState<PublicRoomState | null>(null);
   const [turnState, setTurnState] = useState<PublicTurnState | null>(null);
+  const [initialCanvasSync, setInitialCanvasSync] = useState<CanvasSyncPayload | null>(null);
   const [feed, setFeed] = useState<FeedItem[]>([]);
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [isSpectator, setIsSpectator] = useState(false);
@@ -58,6 +74,10 @@ export function useSocket() {
                 if (res.ok && res.room && res.playerId) {
                   setRoom(res.room);
                   setTurnState(res.turnState ?? null);
+                  setInitialCanvasSync(res.canvasSync ?? null);
+                  if (res.canvasSync) {
+                    canvasHandlersRef.current?.onSync(res.canvasSync);
+                  }
                   setPlayerId(res.playerId);
                   setIsSpectator(Boolean(res.isSpectator));
                   setError(null);
@@ -81,6 +101,7 @@ export function useSocket() {
       setRoom(nextRoom);
       if (nextRoom.phase === 'lobby') {
         setTurnState(null);
+        setInitialCanvasSync(null);
       }
     });
 
@@ -113,10 +134,32 @@ export function useSocket() {
       }
     });
 
+    socket.on('draw:stroke_start', (stroke: StrokeOp) => {
+      canvasHandlersRef.current?.onStrokeStart(stroke);
+    });
+
+    socket.on('draw:stroke_points', (payload: { strokeId: string; points: CanvasPoint[] }) => {
+      canvasHandlersRef.current?.onStrokePoints(payload);
+    });
+
+    socket.on('draw:stroke_end', (payload: { strokeId: string }) => {
+      canvasHandlersRef.current?.onStrokeEnd(payload);
+    });
+
+    socket.on('draw:fill', (op: FillOp) => {
+      canvasHandlersRef.current?.onFill(op);
+    });
+
+    socket.on('canvas:sync', (payload: CanvasSyncPayload) => {
+      setInitialCanvasSync(payload);
+      canvasHandlersRef.current?.onSync(payload);
+    });
+
     socket.on('room:kicked', (payload: { reason?: string }) => {
       sessionStorage.removeItem(SESSION_KEY);
       setRoom(null);
       setTurnState(null);
+      setInitialCanvasSync(null);
       setFeed([]);
       setPlayerId(null);
       setIsSpectator(false);
@@ -127,6 +170,10 @@ export function useSocket() {
       socket.disconnect();
       socketRef.current = null;
     };
+  }, []);
+
+  const registerCanvasHandlers = useCallback((handlers: CanvasStreamHandlers | null) => {
+    canvasHandlersRef.current = handlers;
   }, []);
 
   const saveSession = (code: string, sessionToken: string) => {
@@ -143,6 +190,7 @@ export function useSocket() {
           saveSession(res.room.code, res.sessionToken);
           setRoom(res.room);
           setTurnState(res.turnState ?? null);
+          setInitialCanvasSync(res.canvasSync ?? null);
           setFeed([]);
           setPlayerId(res.playerId);
           setIsSpectator(false);
@@ -170,6 +218,7 @@ export function useSocket() {
           saveSession(res.room.code, res.sessionToken);
           setRoom(res.room);
           setTurnState(res.turnState ?? null);
+          setInitialCanvasSync(res.canvasSync ?? null);
           setFeed([]);
           setPlayerId(res.playerId);
           setIsSpectator(Boolean(res.isSpectator));
@@ -302,6 +351,38 @@ export function useSocket() {
     });
   };
 
+  const emitStrokeStart = useCallback(
+    (payload: { id: string; tool: CanvasTool; color: string; size: number; point: CanvasPoint }) => {
+      socketRef.current?.emit('draw:stroke_start', payload);
+    },
+    [],
+  );
+
+  const emitStrokePoints = useCallback((strokeId: string, points: CanvasPoint[]) => {
+    if (points.length === 0) return;
+    socketRef.current?.emit('draw:stroke_points', { strokeId, points });
+  }, []);
+
+  const emitStrokeEnd = useCallback((strokeId: string) => {
+    socketRef.current?.emit('draw:stroke_end', { strokeId });
+  }, []);
+
+  const emitFill = useCallback((payload: { id: string; color: string; x: number; y: number }) => {
+    socketRef.current?.emit('draw:fill', payload);
+  }, []);
+
+  const emitUndo = useCallback(() => {
+    socketRef.current?.emit('canvas:undo');
+  }, []);
+
+  const emitClear = useCallback(() => {
+    socketRef.current?.emit('canvas:clear');
+  }, []);
+
+  const emitSnapshot = useCallback((dataUrl: string) => {
+    socketRef.current?.emit('canvas:snapshot', { dataUrl });
+  }, []);
+
   const leaveRoom = () => {
     const socket = socketRef.current;
     sessionStorage.removeItem(SESSION_KEY);
@@ -310,6 +391,7 @@ export function useSocket() {
     }
     setRoom(null);
     setTurnState(null);
+    setInitialCanvasSync(null);
     setFeed([]);
     setPlayerId(null);
     setIsSpectator(false);
@@ -319,6 +401,7 @@ export function useSocket() {
     connected,
     room,
     turnState,
+    initialCanvasSync,
     feed,
     playerId,
     isSpectator,
@@ -336,5 +419,13 @@ export function useSocket() {
     submitGuess,
     playAgain,
     leaveRoom,
+    registerCanvasHandlers,
+    emitStrokeStart,
+    emitStrokePoints,
+    emitStrokeEnd,
+    emitFill,
+    emitUndo,
+    emitClear,
+    emitSnapshot,
   };
 }

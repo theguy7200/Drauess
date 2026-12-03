@@ -114,6 +114,54 @@ export interface GameHintPayload {
   wordLengthCounts: number[];
 }
 
+export const CANVAS_WIDTH = 800;
+export const CANVAS_HEIGHT = 600;
+
+export const CANVAS_COLOR_PALETTE = [
+  '#000000', '#475569', '#94A3B8', '#FFFFFF',
+  '#EF4444', '#F97316', '#F59E0B', '#EAB308',
+  '#84CC16', '#22C55E', '#10B981', '#14B8A6',
+  '#06B6D4', '#0EA5E9', '#3B82F6', '#6366F1',
+  '#8B5CF6', '#A855F7', '#D946EF', '#EC4899',
+  '#F43F5E', '#78350F', '#B45309', '#FDBA74',
+] as const;
+
+export const CANVAS_BRUSH_SIZES = [4, 8, 16, 28, 44] as const;
+
+export interface CanvasPoint {
+  x: number;
+  y: number;
+}
+
+export type CanvasTool = 'brush' | 'eraser';
+export type ActiveCanvasTool = CanvasTool | 'fill';
+
+export interface StrokeOp {
+  kind: 'stroke';
+  id: string;
+  tool: CanvasTool;
+  color: string;
+  size: number;
+  points: CanvasPoint[];
+}
+
+export interface FillOp {
+  kind: 'fill';
+  id: string;
+  color: string;
+  x: number;
+  y: number;
+}
+
+export type CanvasOp = StrokeOp | FillOp;
+
+export interface CanvasSyncPayload {
+  snapshotDataUrl: string | null;
+  ops: CanvasOp[];
+  activeStroke: StrokeOp | null;
+  reason: 'sync' | 'undo' | 'clear';
+}
+
 export interface RoomJoinAck {
   ok: boolean;
   error?: string;
@@ -122,6 +170,7 @@ export interface RoomJoinAck {
   isSpectator?: boolean;
   room?: PublicRoomState;
   turnState?: PublicTurnState | null;
+  canvasSync?: CanvasSyncPayload | null;
 }
 
 export interface ActionAck {

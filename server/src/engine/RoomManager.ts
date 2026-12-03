@@ -23,6 +23,7 @@ import {
   sanitizeAvatar,
   SlidingWindowRateLimiter,
 } from '../socket/validation.js';
+import { CanvasHistory } from './CanvasHistory.js';
 import { buildPublicRoomState } from './publicView.js';
 
 export interface RoomManagerOptions {
@@ -172,6 +173,7 @@ export class RoomManager {
       turnIndex: 0,
       wordDeck: [],
       currentTurn: null,
+      canvasHistory: new CanvasHistory(),
       createdAt: Date.now(),
       cleanupTimer: null,
     };

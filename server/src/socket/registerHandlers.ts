@@ -1,14 +1,22 @@
 import type { Server } from 'socket.io';
+import { DRAW_EVENT_RATE_LIMIT } from '../config/constants.js';
 import type { GameEngine } from '../engine/GameEngine.js';
 import type { RoomManager } from '../engine/RoomManager.js';
 import type { ActionAck, RoomJoinAck } from '../types.js';
 import { getSocketClientIp } from '../utils/clientIp.js';
+import { registerCanvasHandlers } from './registerCanvasHandlers.js';
+import { SlidingWindowRateLimiter } from './validation.js';
 
 export function registerSocketHandlers(
   io: Server,
   roomManager: RoomManager,
   gameEngine: GameEngine,
 ): void {
+  const drawLimiter = new SlidingWindowRateLimiter(
+    DRAW_EVENT_RATE_LIMIT.maxRequests,
+    DRAW_EVENT_RATE_LIMIT.windowMs,
+  );
+
   io.on('connection', (socket) => {
     const ip = getSocketClientIp(socket);
 
@@ -27,7 +35,7 @@ export function registerSocketHandlers(
         if (res.ok && res.room) {
           socket.join(res.room.code);
         }
-        ack?.({ ...res, turnState: null });
+        ack?.({ ...res, turnState: null, canvasSync: null });
       },
     );
 
@@ -46,12 +54,14 @@ export function registerSocketHandlers(
           asSpectator: payload?.asSpectator,
         });
         let turnState = null;
+        let canvasSync = null;
         if (res.ok && res.room && res.playerId) {
           socket.join(res.room.code);
           turnState = gameEngine.getTurnStateForMember(res.room.code, res.playerId);
+          canvasSync = gameEngine.getCanvasSyncForRoom(res.room.code);
           socket.to(res.room.code).emit('room:state', res.room);
         }
-        ack?.({ ...res, turnState });
+        ack?.({ ...res, turnState, canvasSync });
       },
     );
 
@@ -68,12 +78,14 @@ export function registerSocketHandlers(
           ip,
         });
         let turnState = null;
+        let canvasSync = null;
         if (res.ok && res.room && res.playerId) {
           socket.join(res.room.code);
           turnState = gameEngine.getTurnStateForMember(res.room.code, res.playerId);
+          canvasSync = gameEngine.getCanvasSyncForRoom(res.room.code);
           socket.to(res.room.code).emit('room:state', res.room);
         }
-        ack?.({ ...res, turnState });
+        ack?.({ ...res, turnState, canvasSync });
       },
     );
 
@@ -138,7 +150,6 @@ export function registerSocketHandlers(
       ack?.({ ok: true });
     });
 
-    // Game Loop Events (Phase 2)
     socket.on('game:start', (ack?: (res: ActionAck) => void) => {
       const res = gameEngine.startGame(socket.id);
       ack?.(res);
@@ -167,6 +178,8 @@ export function registerSocketHandlers(
       const res = gameEngine.returnToLobby(socket.id);
       ack?.(res);
     });
+
+    registerCanvasHandlers(io, socket, gameEngine, drawLimiter);
 
     socket.on('disconnect', () => {
       const updated = roomManager.handleDisconnect(socket.id);

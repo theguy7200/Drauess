@@ -1,6 +1,7 @@
 import { buildWordPool, shuffleWords } from '../data/wordPacks.js';
 import type {
   ActionAck,
+  CanvasSyncPayload,
   GameHintPayload,
   InternalRoom,
   InternalTurn,
@@ -25,6 +26,7 @@ export interface GameEngineCallbacks {
     payload: { playerId: string; nickname: string; points: number; totalScore: number },
   ) => void;
   emitSystemNotice: (roomCode: string, text: string) => void;
+  emitCanvasSync?: (roomCode: string, payload: CanvasSyncPayload) => void;
 }
 
 export interface GameEngineOptions {
@@ -61,6 +63,29 @@ export class GameEngine {
     if (!room) return null;
     const role = getViewerRoleForMember(room, memberId);
     return buildPublicTurnState(room, role);
+  }
+
+  getCanvasSyncForRoom(roomCode: string): CanvasSyncPayload | null {
+    const room = this.roomManager.getInternalRoom(roomCode);
+    if (!room) return null;
+    if (room.phase !== 'drawing' && room.phase !== 'turn_end') return null;
+    return room.canvasHistory.getSyncPayload('sync');
+  }
+
+  authorizeDrawerCanvasOp(
+    socketId: string,
+  ): { ok: true; room: InternalRoom } | { ok: false; error: string } {
+    const binding = this.roomManager.getSocketBinding(socketId);
+    if (!binding) return { ok: false, error: 'Not in a room.' };
+    const room = this.roomManager.getInternalRoom(binding.roomCode);
+    if (!room) return { ok: false, error: 'Room not found.' };
+    if (room.phase !== 'drawing' || !room.currentTurn) {
+      return { ok: false, error: 'Canvas can only be modified during the drawing phase.' };
+    }
+    if (room.currentTurn.drawerId !== binding.playerId) {
+      return { ok: false, error: 'Only the current drawer can draw on the canvas.' };
+    }
+    return { ok: true, room };
   }
 
   startGame(socketId: string): ActionAck {
@@ -208,6 +233,7 @@ export class GameEngine {
     }
 
     this.clearRoomTimers(room);
+    room.canvasHistory.reset();
     room.phase = 'lobby';
     room.round = 0;
     room.currentTurn = null;
@@ -337,6 +363,8 @@ export class GameEngine {
 
     room.phase = 'word_select';
     room.currentTurn = turn;
+    const clearedSync = room.canvasHistory.clear();
+    this.callbacks.emitCanvasSync?.(room.code, clearedSync);
 
     turn.phaseTimer = setTimeout(() => {
       if (room.phase === 'word_select' && room.currentTurn === turn) {
@@ -366,6 +394,8 @@ export class GameEngine {
     turn.endsAt = now + drawDurationMs;
     turn.revealedIndices.clear();
     room.phase = 'drawing';
+    const clearedSync = room.canvasHistory.clear();
+    this.callbacks.emitCanvasSync?.(room.code, clearedSync);
 
     turn.phaseTimer = setTimeout(() => {
       if (room.phase === 'drawing' && room.currentTurn === turn) {
@@ -472,6 +502,7 @@ export class GameEngine {
 
   private finishGame(room: InternalRoom): void {
     this.clearRoomTimers(room);
+    room.canvasHistory.reset();
     room.phase = 'game_end';
     room.currentTurn = null;
     this.broadcastRoomAndTurnStates(room);
